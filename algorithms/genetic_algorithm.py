@@ -1,8 +1,12 @@
 from __future__ import annotations
 import random
-from typing import Dict, List, Sequence, Tuple, Optional, Any
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+from graph import graph_utils as gx
+
 Connection = Tuple[Any, Any]
 Chromosome = List[int]
+ProgressCallback = Optional[Callable[[int, dict], None]]
 
                     
 def _island_map(puzzle) -> Dict[Any, Any]:
@@ -10,26 +14,11 @@ def _island_map(puzzle) -> Dict[Any, Any]:
 
                                   
 def _edge_crosses(puzzle, edge1: Connection, edge2: Connection, islands: Dict[Any, Any]) -> bool:
-    a = islands[edge1[0]]
-    b = islands[edge1[1]]
-    c = islands[edge2[0]]
-    d = islands[edge2[1]]
-    if {a.id, b.id} & {c.id, d.id}:
-        return False
-    if a.row == b.row and c.col == d.col:
-        return min(a.col, b.col) < c.col < max(a.col, b.col) and min(c.row, d.row) < a.row < max(c.row, d.row)
-    if a.col == b.col and c.row == d.row:
-        return min(a.row, b.row) < c.row < max(a.row, b.row) and min(c.col, d.col) < a.col < max(c.col, d.col)
-    return False
+    # Crossing detection lives in the graph module so every solver agrees on it.
+    return gx.edge_crosses(puzzle, edge1, edge2, islands)
 
 def _crossing_pairs(puzzle, chromosome: Sequence[int], connections: Sequence[Connection], islands: Dict[Any, Any]) -> List[Tuple[int, int]]:
-    active = [i for i, count in enumerate(chromosome) if count > 0]
-    crossings = []
-    for pos, i in enumerate(active):
-        for j in active[pos + 1:]:
-            if _edge_crosses(puzzle, connections[i], connections[j], islands):
-                crossings.append((i, j))
-    return crossings
+    return gx.crossing_indices(puzzle, connections, chromosome, islands)
 
 def _degrees(puzzle, chromosome: Sequence[int], connections: Sequence[Connection]) -> Dict[Any, int]:
     degree = {island.id: 0 for island in puzzle.islands}
@@ -39,42 +28,21 @@ def _degrees(puzzle, chromosome: Sequence[int], connections: Sequence[Connection
     return degree
 
 def _component_count(puzzle, chromosome: Sequence[int], connections: Sequence[Connection]) -> int:
-    if not puzzle.islands:
-        return 0
-    adjacency = {island.id: [] for island in puzzle.islands}
-    for count, (island1_id, island2_id) in zip(chromosome, connections):
-        if count > 0:
-            adjacency[island1_id].append(island2_id)
-            adjacency[island2_id].append(island1_id)
-    visited = set()
-    components = 0
-    for island in puzzle.islands:
-        if island.id in visited:
-            continue
-        components += 1
-        stack = [island.id]
-        while stack:
-            current = stack.pop()
-            if current in visited:
-                continue
-            visited.add(current)
-            for neighbor in adjacency[current]:
-                if neighbor not in visited:
-                    stack.append(neighbor)
-    return components
+    return gx.component_count(puzzle, connections, chromosome)
 
                                
 # Calculate chromosome fitness.
 def _evaluate(puzzle, chromosome: Sequence[int], connections: Sequence[Connection], islands: Dict[Any, Any]) -> Tuple[float, bool, Dict[str, Any]]:
-    degree = _degrees(puzzle, chromosome, connections)
-    degree_error = sum((abs(degree[island.id] - island.required_bridges) for island in puzzle.islands))
-    crossings = _crossing_pairs(puzzle, chromosome, connections, islands)
-    components = _component_count(puzzle, chromosome, connections)
-    penalty = 10 * degree_error + 8 * len(crossings) + 3 * max(0, components - 1)
-    fitness = 1.0 / (1.0 + penalty)
-    valid = degree_error == 0 and len(crossings) == 0 and (components <= 1)
-    details = {'degree_error': degree_error, 'crossings': len(crossings), 'components': components, 'degrees': degree}
-    return (fitness, valid, details)
+    # Fitness evaluation delegates all constraint checks to the graph module
+    # (isolated sub-networks and bridge crossings included).
+    evaluation = gx.evaluate(puzzle, connections, chromosome, islands)
+    details = {
+        'degree_error': evaluation.degree_error,
+        'crossings': evaluation.crossings,
+        'components': evaluation.components,
+        'degrees': evaluation.degrees,
+    }
+    return (evaluation.fitness, evaluation.valid, details)
 
                                   
 # Fix invalid bridge counts.
@@ -180,7 +148,7 @@ def _apply_solution(puzzle, chromosome: Sequence[int], connections: Sequence[Con
 
                             
 # Run the Genetic Algorithm.
-def genetic_algorithm(puzzle, population_size: int=100, generations: int=500, crossover_rate: float=0.8, mutation_rate: float=0.05, elitism_count: int=2, tournament_size: int=3, seed: Optional[int]=None, verbose: bool=False) -> bool:
+def genetic_algorithm(puzzle, population_size: int=100, generations: int=500, crossover_rate: float=0.8, mutation_rate: float=0.05, elitism_count: int=2, tournament_size: int=3, seed: Optional[int]=None, progress_callback: ProgressCallback=None, verbose: bool=False) -> bool:
     if population_size < 2:
         raise ValueError('population_size must be at least 2.')
     if generations < 1:
@@ -222,6 +190,18 @@ def genetic_algorithm(puzzle, population_size: int=100, generations: int=500, cr
                 if verbose:
                     print(f'GA: solution found at generation {generation + 1} (fitness={fitness:.6f}).')
                 return _apply_solution(puzzle, population[index], connections)
+        if progress_callback is not None:
+            progress_callback(generation + 1, {
+                'generation': generation + 1,
+                'fitness': best_fitness,
+                'degree_error': best_details['degree_error'],
+                'crossings': best_details['crossings'],
+                'components': best_details['components'],
+                'solved': False,
+                'algorithm': 'genetic',
+                'chromosome': list(population[generation_best_index]),
+                'connections': [tuple(edge) for edge in connections],
+            })
         if verbose and (generation == 0 or (generation + 1) % 25 == 0 or generation == generations - 1):
             print(f"Generation {generation + 1}/{generations} | best fitness={best_fitness:.6f} | degree error={best_details['degree_error']} | crossings={best_details['crossings']} | components={best_details['components']}")
         ranked_indices = sorted(range(len(population)), key=lambda index: fitnesses[index], reverse=True)

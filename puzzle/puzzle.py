@@ -1,4 +1,6 @@
 
+from graph import graph_utils as gx
+
 from .island import Island
 from .bridge import Bridge
 
@@ -168,6 +170,27 @@ class Puzzle:
 
         return None
 
+    def would_cross(self, island1_id, island2_id):
+        """Check whether a new bridge would cross any existing bridge."""
+        islands = gx.island_map(self)
+        new_edge = (island1_id, island2_id)
+        for bridge in self.bridges:
+            existing_edge = (bridge.island1.id, bridge.island2.id)
+            if gx.edge_crosses(self, new_edge, existing_edge, islands):
+                return True
+        return False
+
+    def is_solved(self):
+        """True when all clues are met, no bridges cross and one network remains."""
+        if not self.islands:
+            return True
+        connections = self.find_possible_connections()
+        chromosome = []
+        for island1_id, island2_id in connections:
+            bridge = self.get_bridge_between(island1_id, island2_id)
+            chromosome.append(bridge.count if bridge else 0)
+        return gx.evaluate(self, connections, chromosome).valid
+
     def add_bridge(self, island1_id, island2_id, count=1):
 
         island1 = self.get_island_by_id(island1_id)
@@ -202,6 +225,9 @@ class Puzzle:
 
         if island2.current_bridges + count > island2.required_bridges:
             raise ValueError(f"Island {island2.id} has reached its bridge limit")
+
+        if self.would_cross(island1_id, island2_id):
+            raise ValueError("Bridge would cross an existing bridge")
 
         if bridge is None:
             bridge = Bridge(island1, island2, count)
