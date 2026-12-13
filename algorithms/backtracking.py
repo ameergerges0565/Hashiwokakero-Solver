@@ -3,6 +3,13 @@
 # Hashiwokakero - Backtracking Solver
 # =====================================
 
+from typing import Any, Callable, Optional
+
+from graph import graph_utils as gx
+
+ProgressCallback = Optional[Callable[[int, dict[str, Any]], None]]
+
+
 def is_connected(puzzle):
 
     if not puzzle.islands:
@@ -40,45 +47,18 @@ def is_connected(puzzle):
 
 def bridge_crosses(puzzle, island1, island2):
 
-    # Check if the new bridge crosses an existing bridge
+    # Crossing detection is shared with the graph/fitness checks so the
+    # backtracking search and the evolutionary solvers agree on legality.
+    new_edge = (island1.id, island2.id)
+    islands = gx.island_map(puzzle)
     for bridge in puzzle.bridges:
-
-        a = bridge.island1
-        b = bridge.island2
-
-        # Bridges sharing an island are allowed
-        if (a.id in (island1.id, island2.id)
-                or b.id in (island1.id, island2.id)):
-            continue
-
-        # New bridge is horizontal
-        if island1.row == island2.row:
-
-            # Existing bridge is vertical
-            if a.col == b.col:
-
-                if (min(island1.col, island2.col) < a.col
-                        < max(island1.col, island2.col)
-                        and min(a.row, b.row) < island1.row
-                        < max(a.row, b.row)):
-                    return True
-
-        # New bridge is vertical
-        else:
-
-            # Existing bridge is horizontal
-            if a.row == b.row:
-
-                if (min(island1.row, island2.row) < a.row
-                        < max(island1.row, island2.row)
-                        and min(a.col, b.col) < island1.col
-                        < max(a.col, b.col)):
-                    return True
-
+        existing_edge = (bridge.island1.id, bridge.island2.id)
+        if gx.edge_crosses(puzzle, new_edge, existing_edge, islands):
+            return True
     return False
 
 
-def backtracking(puzzle):
+def backtracking(puzzle, progress_callback: ProgressCallback = None):
 
     connections = puzzle.find_possible_connections()
 
@@ -91,7 +71,21 @@ def backtracking(puzzle):
     if total % 2 != 0:
         return False
 
+    steps = 0
+
     def solve(index):
+
+        nonlocal steps
+        steps += 1
+        if progress_callback is not None:
+            progress_callback(steps, {
+                'step': steps,
+                'bridges': [
+                    (bridge.island1.id, bridge.island2.id, bridge.count)
+                    for bridge in puzzle.bridges
+                ],
+                'algorithm': 'backtracking',
+            })
 
         remaining = [
             island.required_bridges - island.current_bridges

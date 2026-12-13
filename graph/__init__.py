@@ -1,5 +1,43 @@
-"""Graph helpers for candidate bridges and connectivity checks."""
+"""Graph helpers for candidate bridges, crossings, connectivity and fitness."""
 
-from .graph_utils import Bridge, candidate_bridges, is_connected
+from .graph_utils import (
+    Bridge,
+    Edge,
+    Evaluation,
+    active_edges,
+    candidate_bridges,
+    candidate_edges,
+    component_count,
+    configuration_is_connected,
+    connected_components,
+    crossing_indices,
+    crossing_pairs,
+    degrees,
+    edge_crosses,
+    evaluate,
+    has_crossing,
+    island_map,
+    is_connected,
+    isolated_subnetworks,
+)
 
-__all__ = ["Bridge", "candidate_bridges", "is_connected"]
+__all__ = [
+    "Bridge",
+    "Edge",
+    "Evaluation",
+    "active_edges",
+    "candidate_bridges",
+    "candidate_edges",
+    "component_count",
+    "configuration_is_connected",
+    "connected_components",
+    "crossing_indices",
+    "crossing_pairs",
+    "degrees",
+    "edge_crosses",
+    "evaluate",
+    "has_crossing",
+    "island_map",
+    "is_connected",
+    "isolated_subnetworks",
+]
